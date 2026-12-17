@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRT Content Hub</title>
+<style>
+/*FONTFACE*/
+/*STYLE*/
+</style>
+</head>
+<body>
+<header class="app-header">
+  <div class="wordmark"><span class="mark">DRT</span>Content Hub</div>
+  <nav class="tabs" role="tablist" aria-label="เมนูหลัก">
+    <button class="tab" role="tab" data-view="board">บอร์ดสถานะ</button>
+    <button class="tab" role="tab" data-view="calendar">ปฏิทินลงโพสต์</button>
+    <button class="tab" role="tab" data-view="settings" id="tab-settings">ตั้งค่า</button>
+    <button class="tab" role="tab" data-view="data">Export / Import</button>
+  </nav>
+  <div class="user-switch">
+    <label for="user-select" style="font-size:12px;color:#CBD5E1">ใช้งานในชื่อ</label>
+    <select id="user-select"></select>
+    <span class="role-pill" id="role-pill"></span>
+  </div>
+</header>
+<div class="local-warning" role="note">
+  ⚠ ข้อมูลเก็บในเบราว์เซอร์นี้เครื่องนี้เท่านั้น (localStorage) — คนอื่น/เครื่องอื่นไม่เห็น และล้างเบราว์เซอร์แล้วข้อมูลหาย · การเลือกบทบาทไม่ใช่ระบบ login จริง
+  <button class="btn btn-sm" id="warn-export">Export สำรองตอนนี้</button>
+</div>
+<div class="alerts" id="alerts"></div>
+<div class="toolbar" id="toolbar"></div>
+<main id="view"></main>
+<div id="modal-root"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script id="core">
+/*CORE*/
+</script>
+<script id="seed">
+/*SEED*/
+</script>
+<script id="ui">
+/*UI*/
+</script>
+</body>
+</html>
