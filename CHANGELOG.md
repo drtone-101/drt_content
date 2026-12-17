@@ -1,5 +1,27 @@
 # Changelog — DRT Content Hub (`content-hub`)
 
+## [2.0.0] — 2026-12-17 (Deployment Phase 3, approved by พี/เนย)
+### Added
+- Shared data in **Neon Postgres** (`db/schema.sql`): tables `brands`, `users`, `formats`, `content_items`, `status_logs`, `monthly_targets` (PRD §11). Whole team sees one board; data no longer lives in localStorage.
+- **Real login with Neon Auth** (Managed Better Auth): sign-up / sign-in with email + password, email verification by OTP code (required), forgot-password by OTP, sign-out. Same-origin proxy at `/api/auth/*`.
+- **Server-side permissions**: every write goes to `POST /api/data`, which re-runs the same `core.js` rules (BR-01..BR-13) with the signed-in user as actor; role is read from the database, never from the browser. One writer at a time (advisory lock) inside a transaction.
+- Next.js app for Vercel (`app/api/*`, `lib/*`); the UI is still the single HTML page (`public/index.html`, built by `build.py`).
+- Tests: `tests/server.test.mjs` (11 checks: auth gates, role enforcement through the API, persistence, rollback) on an in-process Postgres (PGlite).
+
+### Changed
+- Role switcher removed (NFR-06/FR-07 superseded): the header shows the signed-in user, role and a sign-out button.
+- Import JSON/CSV is **brand_manager only** (it overwrites shared data). JSON import keeps existing staff login emails so nobody is locked out.
+- Sample seed data is no longer loaded in the app (moved to `tests/seed.js`); production starts empty.
+- `content-hub.html` at the repo root is replaced by `public/index.html` (served at `/`).
+
+### Data model notes (vs PRD §11) — approved by user 2026-12-17
+- `user.email` (new, optional, lower-case, unique): links a staff record to a login. Only staff whose email is in Settings → Users can enter; others see "ยังไม่มีสิทธิ์เข้าใช้".
+- First brand_manager is created automatically from env `BOOTSTRAP_ADMIN_EMAILS` on their first verified sign-in.
+- `content_item.file_links[]` is stored as `jsonb` in `content_items.file_links`; `status_logs.log_id` is a storage-only ordering key.
+- Login emails are visible only to brand_manager (others get `email: ''`).
+- Guards: a user cannot change their own role or email; the last brand_manager with an email cannot be removed.
+
+
 ## [1.0.0] — 2026-12-17
 ### Added (P0, Deployment Phase 1)
 - Single-file app `content-hub.html` (HTML/CSS/JS, no external calls; Prompt font embedded as base64).

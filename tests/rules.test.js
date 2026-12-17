@@ -1,10 +1,9 @@
-// Run: node tests/rules.test.js [path/to/content-hub.html]
-// Extracts the `core` and `seed` scripts from the single HTML file and tests BR-01..BR-13 / US-01..US-06.
+// Run: node tests/rules.test.js
+// Loads src/core.js and the sample seed (tests/seed.js) and tests BR-01..BR-13 / US-01..US-06.
 const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
-const html = fs.readFileSync(process.argv[2] || __dirname + '/../content-hub.html', 'utf8');
-const pick = id => html.match(new RegExp('<script id="' + id + '">([\\s\\S]*?)</script>'))[1];
 const ctx = { console, URL, Date, Math, JSON }; ctx.globalThis = ctx; vm.createContext(ctx);
-vm.runInContext(pick('core'), ctx); vm.runInContext(pick('seed'), ctx);
+vm.runInContext(fs.readFileSync(__dirname + '/../src/core.js', 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(__dirname + '/seed.js', 'utf8'), ctx);
 const H = ctx.ContentHub; const { STATUS, ACTION, Rules } = H;
 
 const NOW = new Date(2026, 11, 17, 9, 0, 0); // fixed clock: 2026-12-17
@@ -158,29 +157,53 @@ t('status_log records every transition', () => {
   const l = s.getLogs('ci_sample_2').pop(); assert.equal(l.from_status, 'head_review'); assert.equal(l.to_status, 'manager_review'); assert.equal(l.by_user_id, 'u_head_1');
 });
 t('JSON export → import round-trip', () => {
-  const s = fresh(); const j = s.exportJson(); const s2 = H.createStore({ now: () => NOW }); s2.importJson(j);
+  const s = fresh(); const j = s.exportJson(); const s2 = H.createStore({ now: () => NOW }); s2.importJson(U(s).mgr, j);
   assert.deepEqual(s2.listItems(), s.listItems()); assert.deepEqual(s2.listUsers(), s.listUsers());
 });
 t('JSON import rejects malformed file and keeps data', () => {
   const s = fresh(); const n = s.listItems().length;
-  throwsCode(() => s.importJson('{not json'), 'import_invalid');
-  throwsCode(() => s.importJson('{"users":[]}'), 'import_invalid');
+  throwsCode(() => s.importJson(U(s).mgr, '{not json'), 'import_invalid');
+  throwsCode(() => s.importJson(U(s).mgr, '{"users":[]}'), 'import_invalid');
   assert.equal(s.listItems().length, n);
 });
 t('CSV export → import round-trip (Thai, commas, quotes, links)', () => {
   const s = fresh(), u = U(s);
   s.updateItem(u.c1, 'ci_sample_1', { caption: 'บรรทัด 1, "คำพูด"\nบรรทัด 2' });
   const csv = s.exportCsv(); const s2 = H.createStore({ now: () => NOW }); s2.seed(ctx.ContentHubSeed);
-  s2.importCsv(csv);
+  s2.importCsv(U(s).mgr, csv);
   assert.equal(s2.getItem('ci_sample_1').caption, 'บรรทัด 1, "คำพูด"\nบรรทัด 2');
   assert.equal(s2.getItem('ci_sample_1').file_links[0].url, 'https://www.canva.com/design/sample-qw-1');
   assert.equal(s2.listItems().length, s.listItems().length);
 });
 t('CSV import rejects wrong header / bad rows', () => {
   const s = fresh();
-  throwsCode(() => s.importCsv('a,b,c\n1,2,3'), 'import_invalid');
+  throwsCode(() => s.importCsv(U(s).mgr, 'a,b,c\n1,2,3'), 'import_invalid');
   const bad = H.CSV_COLUMNS.join(',') + '\nx,Title,bogus_brand,facebook,fmt_sample_1,u_creator_1,2026-12-20,idea,,,0,,,';
-  throwsCode(() => s.importCsv(bad), 'import_invalid');
+  throwsCode(() => s.importCsv(U(s).mgr, bad), 'import_invalid');
+});
+t('import is brand_manager only (server-enforced)', () => {
+  const s = fresh(), u = U(s); const j = s.exportJson();
+  throwsCode(() => s.importJson(u.c1, j), 'forbidden'); throwsCode(() => s.importJson(u.head, j), 'forbidden');
+  throwsCode(() => s.importCsv(u.c1, s.exportCsv()), 'forbidden');
+});
+t('user email: saved lower-case, unique, validated; JSON import keeps existing login emails', () => {
+  const s = fresh(), u = U(s);
+  s.saveUser(u.mgr, 'u_creator_1', 'ครีเอเตอร์', 'mkt_creator', ' A@Example.com ');
+  assert.equal(s.getUser('u_creator_1').email, 'a@example.com');
+  throwsCode(() => s.saveUser(u.mgr, 'u_creator_2', 'x', 'mkt_creator', 'a@example.com'), 'email_taken');
+  throwsCode(() => s.saveUser(u.mgr, 'u_creator_2', 'x', 'mkt_creator', 'not-an-email'), 'email_invalid');
+  throwsCode(() => s.saveUser(u.c1, 'u_creator_2', 'x', 'mkt_creator', 'b@example.com'), 'forbidden');
+  throwsCode(() => s.saveUser(u.mgr, 'u_manager_1', 'x', 'viewer'), 'self');
+  const old = JSON.parse(s.exportJson()); old.users.forEach(x => delete x.email); old.users = old.users.filter(x => x.user_id !== 'u_creator_1' || true);
+  s.saveUser(u.mgr, 'u_manager_1', 'ผจก', 'brand_manager', 'boss@example.com');
+  s.importJson(U(s).mgr, JSON.stringify(Object.assign(old, { users: old.users.filter(x => x.user_id !== 'u_manager_1') })));
+  assert.ok(s.listUsers().some(x => x.email === 'boss@example.com'), 'manager kept');
+  assert.equal(s.getUser('u_creator_1').email, 'a@example.com');
+});
+t('genId is injectable (server reuses client ids)', () => {
+  const ids = ['ci_fromclient1'];
+  const s = H.createStore({ now: () => NOW, genId: p => ids.shift() || H.genId(p) }); s.seed(ctx.ContentHubSeed);
+  assert.equal(newItem(s, s.getUser('u_creator_1')).content_id, 'ci_fromclient1');
 });
 t('no customer-data fields in content_item', () => {
   const s = fresh(); const keys = Object.keys(s.listItems()[0]).sort();

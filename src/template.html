@@ -9,7 +9,7 @@
 /*STYLE*/
 </style>
 </head>
-<body>
+<body class="signed-out">
 <header class="app-header">
   <div class="wordmark"><span class="mark">DRT</span>Content Hub</div>
   <nav class="tabs" role="tablist" aria-label="เมนูหลัก">
@@ -19,15 +19,13 @@
     <button class="tab" role="tab" data-view="data">Export / Import</button>
   </nav>
   <div class="user-switch">
-    <label for="user-select" style="font-size:12px;color:#CBD5E1">ใช้งานในชื่อ</label>
-    <select id="user-select"></select>
+    <span class="sync" id="sync" role="status" aria-live="polite"></span>
+    <span id="me-name" class="me-name"></span>
     <span class="role-pill" id="role-pill"></span>
+    <button class="btn btn-sm" id="btn-signout">ออกจากระบบ</button>
   </div>
 </header>
-<div class="local-warning" role="note">
-  ⚠ ข้อมูลเก็บในเบราว์เซอร์นี้เครื่องนี้เท่านั้น (localStorage) — คนอื่น/เครื่องอื่นไม่เห็น และล้างเบราว์เซอร์แล้วข้อมูลหาย · การเลือกบทบาทไม่ใช่ระบบ login จริง
-  <button class="btn btn-sm" id="warn-export">Export สำรองตอนนี้</button>
-</div>
+<section id="auth-screen" class="auth-screen hidden" aria-live="polite"></section>
 <div class="alerts" id="alerts"></div>
 <div class="toolbar" id="toolbar"></div>
 <main id="view"></main>
@@ -36,11 +34,11 @@
 <script id="core">
 /*CORE*/
 </script>
-<script id="seed">
-/*SEED*/
-</script>
 <script id="ui">
 /*UI*/
+</script>
+<script id="remote">
+/*REMOTE*/
 </script>
 </body>
 </html>

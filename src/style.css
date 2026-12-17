@@ -41,12 +41,9 @@ a { color: var(--drt-blue); }
 .tab[aria-selected="true"] { color: var(--white); border-bottom-color: var(--drt-yellow); }
 .tab:hover { color: var(--white); }
 .user-switch { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.user-switch select { padding: 6px 8px; border-radius: 6px; border: none; min-width: 280px; }
 .role-pill { background: var(--drt-yellow); color: var(--drt-blue); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 
 /* Local-data warning */
-.local-warning { background: var(--warn-bg); color: var(--warn); padding: 6px 24px; font-size: 13px; display: flex; align-items: center; gap: 12px; }
-.local-warning button { margin-left: auto; }
 
 /* Alerts bar */
 .alerts { display: flex; gap: 12px; padding: 12px 24px; background: var(--white); border-bottom: 1px solid var(--border); }
@@ -173,3 +170,25 @@ a { color: var(--drt-blue); }
 
 .empty-state { text-align: center; padding: 60px 20px; color: var(--muted); }
 .hidden { display: none !important; }
+
+/* Phase 3: login screen + sync status */
+body.signed-out .tabs, body.signed-out .user-switch, body.signed-out .alerts, body.signed-out .toolbar, body.signed-out #view { display: none; }
+.auth-screen { display: flex; justify-content: center; padding: 48px 16px; }
+.auth-card { background: #fff; border-radius: 12px; box-shadow: 0 4px 24px rgba(15, 23, 42, .12); padding: 28px 32px; width: 100%; max-width: 400px; }
+.auth-card h1 { font-size: 20px; margin: 12px 0 16px; color: var(--drt-blue); }
+.auth-card form { display: flex; flex-direction: column; gap: 12px; }
+.auth-card label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.auth-card input { padding: 9px 10px; border: 1px solid #CBD5E1; border-radius: 6px; font: inherit; }
+.auth-card .btn-primary { margin-top: 4px; }
+.auth-mark { color: var(--drt-blue); }
+.auth-links { font-size: 14px; margin-top: 16px; }
+.auth-links a { color: var(--drt-blue); }
+.auth-note { background: var(--neutral-gray); border-radius: 6px; padding: 8px 10px; font-size: 13px; margin-top: 12px; }
+.me-name { color: #fff; font-size: 14px; }
+.sync { font-size: 12px; color: #CBD5E1; }
+.sync.busy { color: var(--drt-yellow); }
+.sync.error { color: #FCA5A5; }
+.panel { min-width: 0; overflow-x: auto; }
+.panel.wide { grid-column: 1 / -1; }
+.panel td input { width: 100%; min-width: 120px; box-sizing: border-box; }
+.panel td:last-child { white-space: nowrap; width: 1%; }

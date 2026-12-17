@@ -1,18 +1,15 @@
-/* DRT Content Hub — UI layer. Reads/writes data only via `store` (core.js). */
-(function () {
+/* DRT Content Hub — UI layer. Reads/writes data only via `store` (remote.js wraps core.js).
+ * Started by remote.js once the user is signed in and the shared data is loaded. */
+window.ContentHubStartUI = function (App) {
   'use strict';
   const H = window.ContentHub;
   const { STATUS, STATUS_ORDER, STATUS_LABEL, ROLE, ROLE_LABEL, PLATFORM, PLATFORM_LABEL, BRANDS, ACTION, ACTION_LABEL, Rules } = H;
   const { todayStr, daysBetween, parseDateStr } = H.util;
 
-  const store = H.createStore({ adapter: H.localStorageAdapter(H.STORAGE_KEY) });
-  const hadData = store.load();
-  if (!hadData) store.seed(window.ContentHubSeed);
-
-  const SESSION_KEY = 'drt_content_hub_current_user';
+  const store = App.store;
   const state = {
     view: 'board',
-    user_id: sessionStorage.getItem(SESSION_KEY) || 'u_creator_1',
+    user_id: App.me.user_id,
     filter: { brand_id: '', platform: '', mine: false },
     calMonth: todayStr().slice(0, 7),
   };
@@ -28,11 +25,8 @@
   const fmtDate = (s) => { const d = parseDateStr(s); return d ? d.getDate() + ' ' + TH_MONTHS[d.getMonth()] + ' ' + (d.getFullYear() + 543 - 2500) : '—'; };
   const fmtDateTime = (iso) => { if (!iso) return '—'; const d = new Date(iso); return fmtDate(todayStr(d)) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 
-  function me() {
-    let u = store.getUser(state.user_id);
-    if (!u) { u = store.listUsers()[0] || null; if (u) state.user_id = u.user_id; }
-    return u;
-  }
+  // The signed-in user. Role comes from the server (never chosen in the UI).
+  function me() { return store.getUser(App.me.user_id) || App.me; }
 
   // ---------------------------------------------------------------- toasts
   function toast(msg, kind) {
@@ -51,13 +45,7 @@
   // ---------------------------------------------------------------- header
   function renderHeader() {
     const u = me();
-    const sel = $('#user-select');
-    sel.innerHTML = Object.values(ROLE).map(role => {
-      const us = store.listUsers().filter(x => x.role === role);
-      if (!us.length) return '';
-      return `<optgroup label="${esc(ROLE_LABEL[role])}">` +
-        us.map(x => `<option value="${esc(x.user_id)}" ${u && x.user_id === u.user_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('') + '</optgroup>';
-    }).join('');
+    $('#me-name').textContent = u ? u.name : '—';
     $('#role-pill').textContent = u ? ROLE_LABEL[u.role] : '—';
     document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.view === state.view)));
     $('#tab-settings').classList.toggle('hidden', !Rules.canManageSettings(u));
@@ -181,16 +169,17 @@
     const formats = store.listFormats(), users = store.listUsers();
     const targets = store.listTargets().slice().sort((a, b) => (b.month + a.brand_id).localeCompare(a.month + b.brand_id));
     return `<div class="panel-wrap">
-      <section class="panel"><h2>Format</h2><p class="hint">รายการ Format จริงของแต่ละแบรนด์ยังรอยืนยัน (OQ-03) — ตอนนี้เป็นค่าตัวอย่าง แก้ชื่อได้</p>
+      <section class="panel"><h2>Format</h2><p class="hint">รายการ Format จริงของแต่ละแบรนด์ยังรอยืนยัน (OQ-03) — เพิ่ม/แก้ชื่อได้ที่นี่ (ต้องมีอย่างน้อย 1 รายการก่อนสร้างงาน)</p>
         <table><tbody>${formats.map(f => `<tr><td><input value="${esc(f.name)}" data-fmt-name="${esc(f.format_id)}" aria-label="ชื่อ Format"></td>
           <td><button class="btn btn-sm" data-fmt-save="${esc(f.format_id)}">บันทึก</button> <button class="btn btn-sm btn-danger" data-fmt-del="${esc(f.format_id)}">ลบ</button></td></tr>`).join('')}</tbody></table>
         <div class="row-form"><input id="new-fmt" placeholder="ชื่อ Format ใหม่"><button class="btn btn-primary btn-sm" id="add-fmt">เพิ่ม</button></div>
       </section>
-      <section class="panel"><h2>ผู้ใช้ (พนักงาน MKT)</h2><p class="hint">เก็บชื่อพนักงานเท่านั้น ไม่มีข้อมูลลูกค้า</p>
+      <section class="panel wide"><h2>ผู้ใช้ (พนักงาน MKT)</h2><p class="hint">ใส่ email ที่พนักงานใช้สมัคร/เข้าสู่ระบบ — ใครไม่มี email ในรายการนี้จะเข้าระบบไม่ได้ · บทบาทกำหนดที่นี่เท่านั้น · ไม่มีข้อมูลลูกค้า</p>
         <table><tbody>${users.map(x => `<tr><td><input value="${esc(x.name)}" data-user-name="${esc(x.user_id)}" aria-label="ชื่อ"></td>
+          <td><input type="email" value="${esc(x.email || '')}" data-user-email="${esc(x.user_id)}" placeholder="email สำหรับ login" aria-label="email"></td>
           <td><select data-user-role="${esc(x.user_id)}" aria-label="บทบาท">${Object.values(ROLE).map(r => `<option value="${r}" ${x.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select></td>
           <td><button class="btn btn-sm" data-user-save="${esc(x.user_id)}">บันทึก</button> <button class="btn btn-sm btn-danger" data-user-del="${esc(x.user_id)}">ลบ</button></td></tr>`).join('')}</tbody></table>
-        <div class="row-form"><input id="new-user" placeholder="ชื่อพนักงาน"><select id="new-user-role">${Object.values(ROLE).map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select><button class="btn btn-primary btn-sm" id="add-user">เพิ่ม</button></div>
+        <div class="row-form"><input id="new-user" placeholder="ชื่อพนักงาน"><input type="email" id="new-user-email" placeholder="email สำหรับ login"><select id="new-user-role">${Object.values(ROLE).map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select><button class="btn btn-primary btn-sm" id="add-user">เพิ่ม</button></div>
       </section>
       <section class="panel"><h2>เป้ารายเดือน (ต่อแบรนด์ × Format)</h2><p class="hint">ใช้กับรายงานนับยอด (P1) — ยังไม่ได้ตั้งค่าเริ่มต้น</p>
         <table><thead><tr><th>เดือน</th><th>แบรนด์</th><th>Format</th><th>เป้า</th><th></th></tr></thead><tbody>
@@ -210,20 +199,18 @@
   // ---------------------------------------------------------------- data (FR-08)
   function renderData() {
     const u = me();
-    const canImport = Rules.canWrite(u);
+    const canImport = Rules.canManageSettings(u);
     return `<div class="panel-wrap">
       <section class="panel"><h2>Export (สำรองข้อมูล)</h2>
-        <p class="hint">ข้อมูลเก็บใน localStorage ของเบราว์เซอร์นี้เท่านั้น ไม่ซิงก์ข้ามเครื่อง/คนอื่นไม่เห็น ล้างเบราว์เซอร์ = ข้อมูลหาย ควร Export สำรองสม่ำเสมอ</p>
+        <p class="hint">ข้อมูลเก็บในฐานข้อมูลกลาง ทุกคนในทีมเห็นชุดเดียวกัน · Export เพื่อเก็บสำรองหรือส่งต่อ</p>
         <div class="row-form"><button class="btn btn-primary" id="exp-json">Export JSON (ทั้งระบบ)</button><button class="btn" id="exp-csv">Export CSV (รายการงาน)</button></div>
       </section>
       <section class="panel"><h2>Import</h2>
-        <p class="hint">JSON = แทนที่ข้อมูลทั้งหมดในเบราว์เซอร์นี้ · CSV = เพิ่ม/อัปเดตรายการงานตาม content_id (ใช้รูปแบบเดียวกับไฟล์ Export)</p>
+        <p class="hint">JSON = แทนที่ข้อมูลทั้งหมดของทั้งทีม (ใช้ย้ายข้อมูลจากไฟล์ v1 ได้) · CSV = เพิ่ม/อัปเดตรายการงานตาม content_id (ใช้รูปแบบเดียวกับไฟล์ Export) · เฉพาะผู้จัดการแบรนด์</p>
         ${canImport ? `<div class="row-form">
           <label class="btn">Import JSON<input type="file" id="imp-json" accept=".json,application/json" class="hidden"></label>
-          <label class="btn">Import CSV<input type="file" id="imp-csv" accept=".csv,text/csv" class="hidden"></label></div>` : '<p class="small-note">Viewer นำเข้าข้อมูลไม่ได้</p>'}
+          <label class="btn">Import CSV<input type="file" id="imp-csv" accept=".csv,text/csv" class="hidden"></label></div>` : '<p class="small-note">เฉพาะผู้จัดการแบรนด์นำเข้าข้อมูลได้</p>'}
       </section>
-      ${Rules.canManageSettings(u) ? `<section class="panel"><h2>รีเซ็ตเป็นข้อมูลตัวอย่าง</h2><p class="hint">ลบข้อมูลทั้งหมดในเบราว์เซอร์นี้แล้วโหลดข้อมูลตัวอย่างใหม่ (ควร Export ก่อน)</p>
-        <button class="btn btn-danger" id="reset-sample">รีเซ็ตข้อมูล</button></section>` : ''}
     </div>`;
   }
 
@@ -388,33 +375,32 @@
         state.calMonth = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); return render();
       }
       case 'cal-today': state.calMonth = todayStr().slice(0, 7); return render();
-      case 'exp-json': case 'warn-export': return download('content-hub-backup-' + todayStr() + '.json', store.exportJson(), 'application/json');
+      case 'btn-signout': return App.signOut();
+      case 'exp-json': return download('content-hub-backup-' + todayStr() + '.json', store.exportJson(), 'application/json');
       case 'exp-csv': return download('content-hub-items-' + todayStr() + '.csv', store.exportCsv(), 'text/csv;charset=utf-8');
-      case 'reset-sample': return confirmDialog('ลบข้อมูลทั้งหมดในเบราว์เซอร์นี้และโหลดข้อมูลตัวอย่างใหม่?', 'รีเซ็ต', () => attempt(() => store.seed(window.ContentHubSeed), 'รีเซ็ตแล้ว'));
       case 'add-fmt': return attempt(() => store.saveFormat(u, null, $('#new-fmt').value), 'เพิ่ม Format แล้ว');
-      case 'add-user': return attempt(() => store.saveUser(u, null, $('#new-user').value, $('#new-user-role').value), 'เพิ่มผู้ใช้แล้ว');
+      case 'add-user': return attempt(() => store.saveUser(u, null, $('#new-user').value, $('#new-user-role').value, $('#new-user-email').value), 'เพิ่มผู้ใช้แล้ว');
       case 'add-tgt': return attempt(() => store.setTarget(u, $('#tgt-brand').value, $('#tgt-format').value, $('#tgt-month').value, $('#tgt-count').value === '' ? NaN : $('#tgt-count').value), 'บันทึกเป้าแล้ว');
       default: break;
     }
     const ds = t.dataset || {};
     if (ds.fmtSave) return attempt(() => store.saveFormat(u, ds.fmtSave, $(`[data-fmt-name="${ds.fmtSave}"]`).value), 'บันทึกแล้ว');
     if (ds.fmtDel) return attempt(() => store.deleteFormat(u, ds.fmtDel), 'ลบ Format แล้ว');
-    if (ds.userSave) return attempt(() => store.saveUser(u, ds.userSave, $(`[data-user-name="${ds.userSave}"]`).value, $(`[data-user-role="${ds.userSave}"]`).value), 'บันทึกแล้ว');
+    if (ds.userSave) return attempt(() => store.saveUser(u, ds.userSave, $(`[data-user-name="${ds.userSave}"]`).value, $(`[data-user-role="${ds.userSave}"]`).value, $(`[data-user-email="${ds.userSave}"]`).value), 'บันทึกแล้ว');
     if (ds.userDel) return attempt(() => store.deleteUser(u, ds.userDel), 'ลบผู้ใช้แล้ว');
     if (ds.tgtDel) { const [b, f, m] = ds.tgtDel.split('|'); return attempt(() => store.deleteTarget(u, b, f, m), 'ลบเป้าแล้ว'); }
   });
   document.addEventListener('change', (e) => {
     const id = e.target.id;
-    if (id === 'user-select') { state.user_id = e.target.value; sessionStorage.setItem(SESSION_KEY, state.user_id); closeModal(); return render(); }
     if (id === 'f-brand') { state.filter.brand_id = e.target.value; return render(); }
     if (id === 'f-platform') { state.filter.platform = e.target.value; return render(); }
     if (id === 'f-mine') { state.filter.mine = e.target.checked; return render(); }
-    if (id === 'imp-json') return readFile(e.target, (txt) => confirmDialog('Import JSON จะแทนที่ข้อมูลทั้งหมดในเบราว์เซอร์นี้ ดำเนินการต่อ?', 'Import',
-      () => { const n = attempt(() => store.importJson(txt)); if (n !== false) toast('Import สำเร็จ ' + n + ' งาน', 'ok'); }));
-    if (id === 'imp-csv') return readFile(e.target, (txt) => { const n = attempt(() => store.importCsv(txt)); if (n !== false) toast('Import CSV สำเร็จ ' + n + ' งาน', 'ok'); });
+    if (id === 'imp-json') return readFile(e.target, (txt) => confirmDialog('Import JSON จะแทนที่ข้อมูลทั้งหมดของทั้งทีม (email login ของผู้ใช้เดิมยังอยู่) ดำเนินการต่อ?', 'Import',
+      () => { const n = attempt(() => store.importJson(me(), txt)); if (n !== false) toast('Import สำเร็จ ' + n + ' งาน', 'ok'); }));
+    if (id === 'imp-csv') return readFile(e.target, (txt) => { const n = attempt(() => store.importCsv(me(), txt)); if (n !== false) toast('Import CSV สำเร็จ ' + n + ' งาน', 'ok'); });
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#modal-root').innerHTML) closeModal(); });
 
   render();
-  window.ContentHubApp = { store, render, state }; // for debugging / tests in browser
-})();
+  return { render, closeModal, toast };
+};

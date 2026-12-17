@@ -1,0 +1,26 @@
+{
+  "name": "drt-content-hub",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "build:html": "python3 build.py",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node tests/rules.test.js && node tests/server.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@neon/auth": "^0.9.0",
+    "next": "^16.5.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-socket": "^0.3.4"
+  }
+}
