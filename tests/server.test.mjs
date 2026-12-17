@@ -116,6 +116,11 @@ await t('JSON import (manager) replaces data, keeps usernames, rolls back on bad
   assert.equal((await db.query('SELECT title FROM content_items')).rows[0].title, 'จากไฟล์ v1', 'rolled back');
   await code(op(creator, 'importJson', JSON.stringify(v1)), 'forbidden');
 });
+await t('records with empty ids are rejected (import)', async () => {
+  const cur = (await handleGet(client, boss)).db;
+  const bad = JSON.parse(JSON.stringify(cur)); bad.users.push({ user_id: '', name: 'x', role: 'viewer', username: 'xyz' });
+  await code(op(boss, 'importJson', JSON.stringify(bad)), 'invalid_id');
+});
 await t('manager deletes item; unknown op rejected', async () => {
   await code(handleOp(client, boss, { op: 'reset', args: [] }), 'bad_op');
   const r = await op(boss, 'deleteItem', itemId); assert.equal(r.db.content_items.length, 0);

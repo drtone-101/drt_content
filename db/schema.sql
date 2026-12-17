@@ -11,7 +11,7 @@ ON CONFLICT (brand_id) DO NOTHING;
 
 -- Staff only (PDPA-minimal). `username` is the login name.
 CREATE TABLE IF NOT EXISTS users (
-  user_id  text PRIMARY KEY,
+  user_id  text PRIMARY KEY CHECK (user_id <> ''),
   name     text NOT NULL,
   role     text NOT NULL CHECK (role IN ('mkt_creator', 'mkt_head', 'brand_manager', 'viewer')),
   username text CHECK (username IS NULL OR username ~ '^[a-z0-9._-]{3,32}$')
