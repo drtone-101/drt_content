@@ -189,8 +189,9 @@
     constructor(code, message) { super(message); this.code = code; }
   }
 
-  function normalizeEmail(s) { return String(s || '').trim().toLowerCase(); }
-  function isValidEmail(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s); }
+  function normalizeUsername(s) { return String(s || '').trim().toLowerCase(); }
+  /** Login name: 3-32 chars of a-z, 0-9, dot, dash, underscore. */
+  function isValidUsername(s) { return /^[a-z0-9._-]{3,32}$/.test(s); }
 
   function genId(prefix) {
     return prefix + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -405,24 +406,24 @@
         db.monthly_targets = db.monthly_targets.filter(t => t.format_id !== format_id);
         persist();
       },
-      /** `email` links the staff record to a login account (Phase 3). Empty = no login. */
-      saveUser(actor, user_id, name, role, email) {
+      /** `username` is the staff member's login name (Phase 3). Empty = cannot log in. */
+      saveUser(actor, user_id, name, role, username) {
         ensure();
         if (!Rules.canManageSettings(actor)) throw new HubError('forbidden', 'เฉพาะผู้จัดการแบรนด์');
         if (!name || !name.trim()) throw new HubError('name_required', 'กรุณาใส่ชื่อ');
         if (!Object.values(ROLE).includes(role)) throw new HubError('role_invalid', 'บทบาทไม่ถูกต้อง');
         const existing = user_id ? db.users.find(x => x.user_id === user_id) : null;
-        const mail = email === undefined ? (existing ? existing.email || '' : '') : normalizeEmail(email);
-        if (mail && !isValidEmail(mail)) throw new HubError('email_invalid', 'รูปแบบ email ไม่ถูกต้อง');
-        if (mail && db.users.some(x => x.user_id !== user_id && (x.email || '') === mail)) throw new HubError('email_taken', 'email นี้ผูกกับผู้ใช้อื่นแล้ว');
+        const uname = username === undefined ? (existing ? existing.username || '' : '') : normalizeUsername(username);
+        if (uname && !isValidUsername(uname)) throw new HubError('username_invalid', 'username ต้องเป็น a-z, 0-9, . _ - ยาว 3-32 ตัว');
+        if (uname && db.users.some(x => x.user_id !== user_id && (x.username || '') === uname)) throw new HubError('username_taken', 'username นี้มีคนใช้แล้ว');
         if (existing && existing.user_id === actor.user_id && role !== ROLE.BRAND_MANAGER) {
           throw new HubError('self', 'เปลี่ยนบทบาทของตัวเองไม่ได้ (กันล็อกตัวเองออกจากหน้าตั้งค่า)');
         }
-        if (existing && existing.user_id === actor.user_id && existing.email && mail !== existing.email) {
-          throw new HubError('self', 'เปลี่ยน email ของตัวเองไม่ได้ (กันล็อกตัวเองออกจากระบบ) ให้ผู้จัดการแบรนด์คนอื่นแก้ให้');
+        if (existing && existing.user_id === actor.user_id && existing.username && uname !== existing.username) {
+          throw new HubError('self', 'เปลี่ยน username ของตัวเองไม่ได้ (กันล็อกตัวเองออกจากระบบ) ให้ผู้จัดการแบรนด์คนอื่นแก้ให้');
         }
-        if (existing) { existing.name = name.trim(); existing.role = role; existing.email = mail; }
-        else if (!user_id) db.users.push({ user_id: newId('u'), name: name.trim(), role, email: mail });
+        if (existing) { existing.name = name.trim(); existing.role = role; existing.username = uname; }
+        else if (!user_id) db.users.push({ user_id: newId('u'), name: name.trim(), role, username: uname });
         persist();
       },
       deleteUser(actor, user_id) {
@@ -453,7 +454,7 @@
 
       // ---- export / import (FR-08)
       exportJson() { ensure(); return JSON.stringify(Object.assign({ exported_at: nowIso() }, db), null, 2); },
-      /** Replace the whole DB (brand_manager only). Login emails of existing staff are kept so nobody is locked out. */
+      /** Replace the whole DB (brand_manager only). Login usernames of existing staff are kept so nobody is locked out. */
       importJson(actor, text) {
         ensure();
         if (!Rules.canManageSettings(actor)) throw new HubError('forbidden', 'เฉพาะผู้จัดการแบรนด์ Import ได้');
@@ -463,13 +464,14 @@
         const old = db.users;
         next.users.forEach(u => {
           const prev = old.find(o => o.user_id === u.user_id);
-          u.email = normalizeEmail(u.email || (prev && prev.email) || '');
+          u.username = normalizeUsername(u.username || (prev && prev.username) || '');
+          if (u.username && !isValidUsername(u.username)) u.username = '';
         });
-        old.filter(o => o.email && !next.users.some(u => u.user_id === o.user_id)).forEach(o => {
-          if (!next.users.some(u => u.email === o.email)) next.users.push(Object.assign({}, o));
+        old.filter(o => o.username && !next.users.some(u => u.user_id === o.user_id)).forEach(o => {
+          if (!next.users.some(u => u.username === o.username)) next.users.push(Object.assign({}, o));
         });
         const seen = {};
-        next.users.forEach(u => { if (u.email) { if (seen[u.email]) u.email = ''; else seen[u.email] = true; } });
+        next.users.forEach(u => { if (u.username) { if (seen[u.username]) u.username = ''; else seen[u.username] = true; } });
         db = next;
         persist();
         return db.content_items.length;
@@ -538,7 +540,7 @@
     return {
       schema_version: SCHEMA_VERSION,
       brands: BRANDS.map(b => ({ brand_id: b.brand_id, name: b.name })),
-      users: d.users.map(u => Object.assign({}, u, { email: normalizeEmail(u.email) })), formats: d.formats, content_items: d.content_items,
+      users: d.users.map(u => { const x = Object.assign({}, u, { username: normalizeUsername(u.username) }); delete x.email; return x; }), formats: d.formats, content_items: d.content_items,
       status_logs: d.status_logs, monthly_targets: d.monthly_targets,
     };
   }
@@ -586,7 +588,7 @@
     STATUS, STATUS_ORDER, STATUS_LABEL, ROLE, ROLE_LABEL, PLATFORM, PLATFORM_LABEL,
     BRANDS, ACTION, ACTION_LABEL, ACTION_TARGET, DUE_SOON_DAYS, STORAGE_KEY, CSV_COLUMNS,
     Rules, HubError, createStore, memoryAdapter, localStorageAdapter, genId,
-    util: { todayStr, toDateStr, parseDateStr, addDays, daysBetween, parseCsv, normalizeEmail, isValidEmail },
+    util: { todayStr, toDateStr, parseDateStr, addDays, daysBetween, parseCsv, normalizeUsername, isValidUsername },
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = ContentHub;
   root.ContentHub = ContentHub;

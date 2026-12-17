@@ -221,6 +221,7 @@ body.signed-out .tabs, body.signed-out .user-switch, body.signed-out .alerts, bo
     <span class="sync" id="sync" role="status" aria-live="polite"></span>
     <span id="me-name" class="me-name"></span>
     <span class="role-pill" id="role-pill"></span>
+    <button class="btn btn-sm" id="btn-chpw">เปลี่ยนรหัสผ่าน</button>
     <button class="btn btn-sm" id="btn-signout">ออกจากระบบ</button>
   </div>
 </header>
@@ -422,8 +423,9 @@ body.signed-out .tabs, body.signed-out .user-switch, body.signed-out .alerts, bo
     constructor(code, message) { super(message); this.code = code; }
   }
 
-  function normalizeEmail(s) { return String(s || '').trim().toLowerCase(); }
-  function isValidEmail(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s); }
+  function normalizeUsername(s) { return String(s || '').trim().toLowerCase(); }
+  /** Login name: 3-32 chars of a-z, 0-9, dot, dash, underscore. */
+  function isValidUsername(s) { return /^[a-z0-9._-]{3,32}$/.test(s); }
 
   function genId(prefix) {
     return prefix + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -638,24 +640,24 @@ body.signed-out .tabs, body.signed-out .user-switch, body.signed-out .alerts, bo
         db.monthly_targets = db.monthly_targets.filter(t => t.format_id !== format_id);
         persist();
       },
-      /** `email` links the staff record to a login account (Phase 3). Empty = no login. */
-      saveUser(actor, user_id, name, role, email) {
+      /** `username` is the staff member's login name (Phase 3). Empty = cannot log in. */
+      saveUser(actor, user_id, name, role, username) {
         ensure();
         if (!Rules.canManageSettings(actor)) throw new HubError('forbidden', 'เฉพาะผู้จัดการแบรนด์');
         if (!name || !name.trim()) throw new HubError('name_required', 'กรุณาใส่ชื่อ');
         if (!Object.values(ROLE).includes(role)) throw new HubError('role_invalid', 'บทบาทไม่ถูกต้อง');
         const existing = user_id ? db.users.find(x => x.user_id === user_id) : null;
-        const mail = email === undefined ? (existing ? existing.email || '' : '') : normalizeEmail(email);
-        if (mail && !isValidEmail(mail)) throw new HubError('email_invalid', 'รูปแบบ email ไม่ถูกต้อง');
-        if (mail && db.users.some(x => x.user_id !== user_id && (x.email || '') === mail)) throw new HubError('email_taken', 'email นี้ผูกกับผู้ใช้อื่นแล้ว');
+        const uname = username === undefined ? (existing ? existing.username || '' : '') : normalizeUsername(username);
+        if (uname && !isValidUsername(uname)) throw new HubError('username_invalid', 'username ต้องเป็น a-z, 0-9, . _ - ยาว 3-32 ตัว');
+        if (uname && db.users.some(x => x.user_id !== user_id && (x.username || '') === uname)) throw new HubError('username_taken', 'username นี้มีคนใช้แล้ว');
         if (existing && existing.user_id === actor.user_id && role !== ROLE.BRAND_MANAGER) {
           throw new HubError('self', 'เปลี่ยนบทบาทของตัวเองไม่ได้ (กันล็อกตัวเองออกจากหน้าตั้งค่า)');
         }
-        if (existing && existing.user_id === actor.user_id && existing.email && mail !== existing.email) {
-          throw new HubError('self', 'เปลี่ยน email ของตัวเองไม่ได้ (กันล็อกตัวเองออกจากระบบ) ให้ผู้จัดการแบรนด์คนอื่นแก้ให้');
+        if (existing && existing.user_id === actor.user_id && existing.username && uname !== existing.username) {
+          throw new HubError('self', 'เปลี่ยน username ของตัวเองไม่ได้ (กันล็อกตัวเองออกจากระบบ) ให้ผู้จัดการแบรนด์คนอื่นแก้ให้');
         }
-        if (existing) { existing.name = name.trim(); existing.role = role; existing.email = mail; }
-        else if (!user_id) db.users.push({ user_id: newId('u'), name: name.trim(), role, email: mail });
+        if (existing) { existing.name = name.trim(); existing.role = role; existing.username = uname; }
+        else if (!user_id) db.users.push({ user_id: newId('u'), name: name.trim(), role, username: uname });
         persist();
       },
       deleteUser(actor, user_id) {
@@ -686,7 +688,7 @@ body.signed-out .tabs, body.signed-out .user-switch, body.signed-out .alerts, bo
 
       // ---- export / import (FR-08)
       exportJson() { ensure(); return JSON.stringify(Object.assign({ exported_at: nowIso() }, db), null, 2); },
-      /** Replace the whole DB (brand_manager only). Login emails of existing staff are kept so nobody is locked out. */
+      /** Replace the whole DB (brand_manager only). Login usernames of existing staff are kept so nobody is locked out. */
       importJson(actor, text) {
         ensure();
         if (!Rules.canManageSettings(actor)) throw new HubError('forbidden', 'เฉพาะผู้จัดการแบรนด์ Import ได้');
@@ -696,13 +698,14 @@ body.signed-out .tabs, body.signed-out .user-switch, body.signed-out .alerts, bo
         const old = db.users;
         next.users.forEach(u => {
           const prev = old.find(o => o.user_id === u.user_id);
-          u.email = normalizeEmail(u.email || (prev && prev.email) || '');
+          u.username = normalizeUsername(u.username || (prev && prev.username) || '');
+          if (u.username && !isValidUsername(u.username)) u.username = '';
         });
-        old.filter(o => o.email && !next.users.some(u => u.user_id === o.user_id)).forEach(o => {
-          if (!next.users.some(u => u.email === o.email)) next.users.push(Object.assign({}, o));
+        old.filter(o => o.username && !next.users.some(u => u.user_id === o.user_id)).forEach(o => {
+          if (!next.users.some(u => u.username === o.username)) next.users.push(Object.assign({}, o));
         });
         const seen = {};
-        next.users.forEach(u => { if (u.email) { if (seen[u.email]) u.email = ''; else seen[u.email] = true; } });
+        next.users.forEach(u => { if (u.username) { if (seen[u.username]) u.username = ''; else seen[u.username] = true; } });
         db = next;
         persist();
         return db.content_items.length;
@@ -771,7 +774,7 @@ body.signed-out .tabs, body.signed-out .user-switch, body.signed-out .alerts, bo
     return {
       schema_version: SCHEMA_VERSION,
       brands: BRANDS.map(b => ({ brand_id: b.brand_id, name: b.name })),
-      users: d.users.map(u => Object.assign({}, u, { email: normalizeEmail(u.email) })), formats: d.formats, content_items: d.content_items,
+      users: d.users.map(u => { const x = Object.assign({}, u, { username: normalizeUsername(u.username) }); delete x.email; return x; }), formats: d.formats, content_items: d.content_items,
       status_logs: d.status_logs, monthly_targets: d.monthly_targets,
     };
   }
@@ -819,7 +822,7 @@ body.signed-out .tabs, body.signed-out .user-switch, body.signed-out .alerts, bo
     STATUS, STATUS_ORDER, STATUS_LABEL, ROLE, ROLE_LABEL, PLATFORM, PLATFORM_LABEL,
     BRANDS, ACTION, ACTION_LABEL, ACTION_TARGET, DUE_SOON_DAYS, STORAGE_KEY, CSV_COLUMNS,
     Rules, HubError, createStore, memoryAdapter, localStorageAdapter, genId,
-    util: { todayStr, toDateStr, parseDateStr, addDays, daysBetween, parseCsv, normalizeEmail, isValidEmail },
+    util: { todayStr, toDateStr, parseDateStr, addDays, daysBetween, parseCsv, normalizeUsername, isValidUsername },
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = ContentHub;
   root.ContentHub = ContentHub;
@@ -1003,12 +1006,12 @@ window.ContentHubStartUI = function (App) {
           <td><button class="btn btn-sm" data-fmt-save="${esc(f.format_id)}">บันทึก</button> <button class="btn btn-sm btn-danger" data-fmt-del="${esc(f.format_id)}">ลบ</button></td></tr>`).join('')}</tbody></table>
         <div class="row-form"><input id="new-fmt" placeholder="ชื่อ Format ใหม่"><button class="btn btn-primary btn-sm" id="add-fmt">เพิ่ม</button></div>
       </section>
-      <section class="panel wide"><h2>ผู้ใช้ (พนักงาน MKT)</h2><p class="hint">ใส่ email ที่พนักงานใช้สมัคร/เข้าสู่ระบบ — ใครไม่มี email ในรายการนี้จะเข้าระบบไม่ได้ · บทบาทกำหนดที่นี่เท่านั้น · ไม่มีข้อมูลลูกค้า</p>
+      <section class="panel wide"><h2>ผู้ใช้ (พนักงาน MKT)</h2><p class="hint">ตั้ง username + รหัสผ่านชั่วคราวให้พนักงาน (ระบบบังคับให้เปลี่ยนรหัสตอนเข้าครั้งแรก) · ลืมรหัส = กด "ตั้งรหัสใหม่" · บทบาทกำหนดที่นี่เท่านั้น · ไม่มีข้อมูลลูกค้า</p>
         <table><tbody>${users.map(x => `<tr><td><input value="${esc(x.name)}" data-user-name="${esc(x.user_id)}" aria-label="ชื่อ"></td>
-          <td><input type="email" value="${esc(x.email || '')}" data-user-email="${esc(x.user_id)}" placeholder="email สำหรับ login" aria-label="email"></td>
+          <td><input value="${esc(x.username || '')}" data-user-username="${esc(x.user_id)}" placeholder="username" aria-label="username" autocomplete="off"></td>
           <td><select data-user-role="${esc(x.user_id)}" aria-label="บทบาท">${Object.values(ROLE).map(r => `<option value="${r}" ${x.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select></td>
-          <td><button class="btn btn-sm" data-user-save="${esc(x.user_id)}">บันทึก</button> <button class="btn btn-sm btn-danger" data-user-del="${esc(x.user_id)}">ลบ</button></td></tr>`).join('')}</tbody></table>
-        <div class="row-form"><input id="new-user" placeholder="ชื่อพนักงาน"><input type="email" id="new-user-email" placeholder="email สำหรับ login"><select id="new-user-role">${Object.values(ROLE).map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select><button class="btn btn-primary btn-sm" id="add-user">เพิ่ม</button></div>
+          <td><button class="btn btn-sm" data-user-save="${esc(x.user_id)}">บันทึก</button> <button class="btn btn-sm" data-user-pw="${esc(x.user_id)}">ตั้งรหัสใหม่</button> <button class="btn btn-sm btn-danger" data-user-del="${esc(x.user_id)}">ลบ</button></td></tr>`).join('')}</tbody></table>
+        <div class="row-form"><input id="new-user" placeholder="ชื่อพนักงาน"><input id="new-user-username" placeholder="username" autocomplete="off"><input type="password" id="new-user-pw" placeholder="รหัสผ่านชั่วคราว (≥ 8 ตัว)" autocomplete="new-password"><select id="new-user-role">${Object.values(ROLE).map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select><button class="btn btn-primary btn-sm" id="add-user">เพิ่ม</button></div>
       </section>
       <section class="panel"><h2>เป้ารายเดือน (ต่อแบรนด์ × Format)</h2><p class="hint">ใช้กับรายงานนับยอด (P1) — ยังไม่ได้ตั้งค่าเริ่มต้น</p>
         <table><thead><tr><th>เดือน</th><th>แบรนด์</th><th>Format</th><th>เป้า</th><th></th></tr></thead><tbody>
@@ -1079,6 +1082,36 @@ window.ContentHubStartUI = function (App) {
     openModal(`<div class="modal-head"><h2>ยืนยัน</h2></div><div class="modal-body"><p style="margin:0">${esc(message)}</p></div>
       <div class="modal-foot"><button class="btn" data-close>ยกเลิก</button><button class="btn btn-danger" id="confirm-ok">${esc(okLabel)}</button></div>`, true);
     $('#confirm-ok').onclick = () => { closeModal(); onOk(); };
+  }
+
+  function openChangeOwnPassword() {
+    openModal(`<div class="modal-head"><h2>เปลี่ยนรหัสผ่าน</h2><button class="close-x" data-close aria-label="ปิด">×</button></div>
+      <div class="modal-body">
+        <div class="field"><label for="cp-cur">รหัสผ่านปัจจุบัน</label><input type="password" id="cp-cur" autocomplete="current-password"></div>
+        <div class="field"><label for="cp-new">รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)</label><input type="password" id="cp-new" autocomplete="new-password"></div>
+        <div class="field"><label for="cp-new2">ยืนยันรหัสผ่านใหม่</label><input type="password" id="cp-new2" autocomplete="new-password"></div>
+        <div class="err" id="cp-err" role="alert"></div></div>
+      <div class="modal-foot"><button class="btn" data-close>ยกเลิก</button><button class="btn btn-primary" id="cp-save">บันทึก</button></div>`, true);
+    $('#cp-save').onclick = async () => {
+      if ($('#cp-new').value.length < 8) { $('#cp-err').textContent = 'รหัสผ่านใหม่ต้องยาวอย่างน้อย 8 ตัว'; return; }
+      if ($('#cp-new').value !== $('#cp-new2').value) { $('#cp-err').textContent = 'รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน'; return; }
+      try { await App.changePassword($('#cp-cur').value, $('#cp-new').value); closeModal(); toast('เปลี่ยนรหัสผ่านแล้ว', 'ok'); }
+      catch (e) { $('#cp-err').textContent = e.message; }
+    };
+  }
+
+  function openSetPassword(user_id) {
+    const target = store.getUser(user_id);
+    if (!target) return;
+    openModal(`<div class="modal-head"><h2>ตั้งรหัสผ่านใหม่: ${esc(target.name)}</h2><button class="close-x" data-close aria-label="ปิด">×</button></div>
+      <div class="modal-body"><div class="field"><label for="pw-new">รหัสผ่านชั่วคราว (อย่างน้อย 8 ตัว)</label><input type="password" id="pw-new" autocomplete="new-password"></div>
+      <p class="small-note">ผู้ใช้จะถูกออกจากระบบทุกเครื่อง และต้องเปลี่ยนรหัสเองตอนเข้าครั้งถัดไป · แจ้งรหัสนี้กับเจ้าตัวโดยตรง</p><div class="err" id="pw-err" role="alert"></div></div>
+      <div class="modal-foot"><button class="btn" data-close>ยกเลิก</button><button class="btn btn-primary" id="pw-save">บันทึก</button></div>`, true);
+    $('#pw-save').onclick = () => {
+      const pw = $('#pw-new').value;
+      if (pw.length < 8) { $('#pw-err').textContent = 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว'; return; }
+      App.setPassword(user_id, pw); closeModal();
+    };
   }
 
   function openNewItem() {
@@ -1205,17 +1238,27 @@ window.ContentHubStartUI = function (App) {
       }
       case 'cal-today': state.calMonth = todayStr().slice(0, 7); return render();
       case 'btn-signout': return App.signOut();
+      case 'btn-chpw': return openChangeOwnPassword();
       case 'exp-json': return download('content-hub-backup-' + todayStr() + '.json', store.exportJson(), 'application/json');
       case 'exp-csv': return download('content-hub-items-' + todayStr() + '.csv', store.exportCsv(), 'text/csv;charset=utf-8');
       case 'add-fmt': return attempt(() => store.saveFormat(u, null, $('#new-fmt').value), 'เพิ่ม Format แล้ว');
-      case 'add-user': return attempt(() => store.saveUser(u, null, $('#new-user').value, $('#new-user-role').value, $('#new-user-email').value), 'เพิ่มผู้ใช้แล้ว');
+      case 'add-user': {
+        const pw = $('#new-user-pw').value;
+        if (pw.length < 8) return toast('รหัสผ่านชั่วคราวต้องยาวอย่างน้อย 8 ตัว', 'error');
+        const before = new Set(store.listUsers().map(x => x.user_id));
+        if (!attempt(() => store.saveUser(u, null, $('#new-user').value, $('#new-user-role').value, $('#new-user-username').value), 'เพิ่มผู้ใช้แล้ว')) return;
+        const created = store.listUsers().find(x => !before.has(x.user_id));
+        if (created) App.setPassword(created.user_id, pw);
+        return;
+      }
       case 'add-tgt': return attempt(() => store.setTarget(u, $('#tgt-brand').value, $('#tgt-format').value, $('#tgt-month').value, $('#tgt-count').value === '' ? NaN : $('#tgt-count').value), 'บันทึกเป้าแล้ว');
       default: break;
     }
     const ds = t.dataset || {};
     if (ds.fmtSave) return attempt(() => store.saveFormat(u, ds.fmtSave, $(`[data-fmt-name="${ds.fmtSave}"]`).value), 'บันทึกแล้ว');
     if (ds.fmtDel) return attempt(() => store.deleteFormat(u, ds.fmtDel), 'ลบ Format แล้ว');
-    if (ds.userSave) return attempt(() => store.saveUser(u, ds.userSave, $(`[data-user-name="${ds.userSave}"]`).value, $(`[data-user-role="${ds.userSave}"]`).value, $(`[data-user-email="${ds.userSave}"]`).value), 'บันทึกแล้ว');
+    if (ds.userSave) return attempt(() => store.saveUser(u, ds.userSave, $(`[data-user-name="${ds.userSave}"]`).value, $(`[data-user-role="${ds.userSave}"]`).value, $(`[data-user-username="${ds.userSave}"]`).value), 'บันทึกแล้ว');
+    if (ds.userPw) return openSetPassword(ds.userPw);
     if (ds.userDel) return attempt(() => store.deleteUser(u, ds.userDel), 'ลบผู้ใช้แล้ว');
     if (ds.tgtDel) { const [b, f, m] = ds.tgtDel.split('|'); return attempt(() => store.deleteTarget(u, b, f, m), 'ลบเป้าแล้ว'); }
   });
@@ -1224,7 +1267,7 @@ window.ContentHubStartUI = function (App) {
     if (id === 'f-brand') { state.filter.brand_id = e.target.value; return render(); }
     if (id === 'f-platform') { state.filter.platform = e.target.value; return render(); }
     if (id === 'f-mine') { state.filter.mine = e.target.checked; return render(); }
-    if (id === 'imp-json') return readFile(e.target, (txt) => confirmDialog('Import JSON จะแทนที่ข้อมูลทั้งหมดของทั้งทีม (email login ของผู้ใช้เดิมยังอยู่) ดำเนินการต่อ?', 'Import',
+    if (id === 'imp-json') return readFile(e.target, (txt) => confirmDialog('Import JSON จะแทนที่ข้อมูลทั้งหมดของทั้งทีม (username/รหัสผ่านของผู้ใช้เดิมยังอยู่) ดำเนินการต่อ?', 'Import',
       () => { const n = attempt(() => store.importJson(me(), txt)); if (n !== false) toast('Import สำเร็จ ' + n + ' งาน', 'ok'); }));
     if (id === 'imp-csv') return readFile(e.target, (txt) => { const n = attempt(() => store.importCsv(me(), txt)); if (n !== false) toast('Import CSV สำเร็จ ' + n + ' งาน', 'ok'); });
   });
@@ -1236,7 +1279,7 @@ window.ContentHubStartUI = function (App) {
 
 </script>
 <script id="remote">
-/* DRT Content Hub — Phase 3 client: login (Neon Auth via same-origin /api/auth proxy)
+/* DRT Content Hub — Phase 3 client: username/password login (/api/session)
  * and a store that mirrors the shared database.
  *
  * How writes work: every write runs first on a local copy (core.js, same rules as the server)
@@ -1247,7 +1290,8 @@ window.ContentHubStartUI = function (App) {
 (function () {
   'use strict';
   const H = window.ContentHub;
-  const AUTH = '/api/auth';
+  const SESSION = '/api/session';
+  const PASSWORD = '/api/password';
   const API = '/api/data';
   const POLL_MS = 30000;
   const MUTATIONS = ['createItem', 'updateItem', 'deleteItem', 'transition', 'addFileLink', 'removeFileLink',
@@ -1272,68 +1316,41 @@ window.ContentHubStartUI = function (App) {
     }
     return body;
   }
-  const authPost = (path, data) => call(AUTH + path, { method: 'POST', body: JSON.stringify(data || {}) });
 
   const AUTH_MESSAGES = {
-    INVALID_EMAIL_OR_PASSWORD: 'email หรือรหัสผ่านไม่ถูกต้อง',
-    USER_ALREADY_EXISTS: 'email นี้สมัครไว้แล้ว ให้เข้าสู่ระบบแทน',
-    USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: 'email นี้สมัครไว้แล้ว ให้เข้าสู่ระบบแทน',
-    PASSWORD_TOO_SHORT: 'รหัสผ่านสั้นเกินไป (อย่างน้อย 8 ตัวอักษร)',
-    PASSWORD_TOO_LONG: 'รหัสผ่านยาวเกินไป',
-    INVALID_EMAIL: 'รูปแบบ email ไม่ถูกต้อง',
-    INVALID_OTP: 'รหัสยืนยันไม่ถูกต้อง',
-    OTP_EXPIRED: 'รหัสยืนยันหมดอายุ กด "ส่งรหัสใหม่"',
-    TOO_MANY_ATTEMPTS: 'ลองผิดหลายครั้งเกินไป กด "ส่งรหัสใหม่"',
-    EMAIL_NOT_VERIFIED: 'ยังไม่ได้ยืนยัน email',
+    invalid_credentials: 'username หรือรหัสผ่านไม่ถูกต้อง',
+    too_many_attempts: 'ลองผิดหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่ หรือให้ผู้จัดการแบรนด์ตั้งรหัสใหม่',
+    password_too_short: 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว',
+    wrong_current_password: 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
     http_429: 'ส่งคำขอถี่เกินไป รอสักครู่แล้วลองใหม่',
   };
   function authMessage(code, fallback) { return AUTH_MESSAGES[code] || fallback || ('เกิดข้อผิดพลาด (' + code + ')'); }
 
   // ------------------------------------------------------------------ auth screens
-  let pendingEmail = '';
   function showAuth(view, note) {
     document.body.classList.add('signed-out');
     const box = $('#auth-screen');
     box.classList.remove('hidden');
     const views = {
       'sign-in': `<h1>เข้าสู่ระบบ</h1>
-        <form id="f-signin"><label>Email<input type="email" id="a-email" autocomplete="username" required value="${esc(pendingEmail)}"></label>
+        <form id="f-signin"><label>Username<input id="a-user" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
         <label>รหัสผ่าน<input type="password" id="a-pass" autocomplete="current-password" required></label>
         <button class="btn btn-primary" type="submit">เข้าสู่ระบบ</button></form>
-        <p class="auth-links"><a href="#" data-auth="sign-up">สมัครใช้งาน (ครั้งแรก)</a> · <a href="#" data-auth="forgot">ลืมรหัสผ่าน</a></p>`,
-      'sign-up': `<h1>สมัครใช้งาน</h1>
-        <p class="hint">ใช้ email ที่ผู้จัดการแบรนด์เพิ่มไว้ในระบบ ระบบจะส่งรหัสยืนยันไปที่ email นี้</p>
-        <form id="f-signup"><label>ชื่อ<input id="a-name" autocomplete="name" required></label>
-        <label>Email<input type="email" id="a-email" autocomplete="username" required value="${esc(pendingEmail)}"></label>
-        <label>รหัสผ่าน (อย่างน้อย 8 ตัว)<input type="password" id="a-pass" autocomplete="new-password" minlength="8" required></label>
-        <button class="btn btn-primary" type="submit">สมัคร</button></form>
-        <p class="auth-links"><a href="#" data-auth="sign-in">มีบัญชีแล้ว เข้าสู่ระบบ</a></p>`,
-      'verify': `<h1>ยืนยัน email</h1>
-        <p class="hint">ใส่รหัสที่ส่งไปที่ <b>${esc(pendingEmail)}</b> (ผู้ส่ง Neon Auth · ถ้าไม่เห็นให้ดูในโฟลเดอร์ Spam)</p>
-        <form id="f-verify"><label>รหัสยืนยัน<input id="a-otp" inputmode="numeric" autocomplete="one-time-code" required></label>
-        <button class="btn btn-primary" type="submit">ยืนยัน</button></form>
-        <p class="auth-links"><a href="#" id="a-resend">ส่งรหัสใหม่</a> · <a href="#" data-auth="sign-in">กลับไปหน้าเข้าสู่ระบบ</a></p>`,
-      'forgot': `<h1>ลืมรหัสผ่าน</h1>
-        <form id="f-forgot"><label>Email<input type="email" id="a-email" autocomplete="username" required value="${esc(pendingEmail)}"></label>
-        <button class="btn btn-primary" type="submit">ส่งรหัสตั้งรหัสผ่านใหม่</button></form>
-        <p class="auth-links"><a href="#" data-auth="sign-in">กลับไปหน้าเข้าสู่ระบบ</a></p>`,
-      'reset': `<h1>ตั้งรหัสผ่านใหม่</h1>
-        <p class="hint">ใส่รหัสที่ส่งไปที่ <b>${esc(pendingEmail)}</b></p>
-        <form id="f-reset"><label>รหัสยืนยัน<input id="a-otp" inputmode="numeric" autocomplete="one-time-code" required></label>
-        <label>รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)<input type="password" id="a-pass" autocomplete="new-password" minlength="8" required></label>
-        <button class="btn btn-primary" type="submit">บันทึกรหัสผ่านใหม่</button></form>
-        <p class="auth-links"><a href="#" data-auth="sign-in">กลับไปหน้าเข้าสู่ระบบ</a></p>`,
-      'no-access': `<h1>ยังไม่มีสิทธิ์เข้าใช้</h1>
-        <p>บัญชี <b>${esc(pendingEmail)}</b> ยังไม่อยู่ในรายชื่อพนักงานของระบบ</p>
-        <p class="hint">ให้ผู้จัดการแบรนด์เพิ่ม email นี้ในหน้า "ตั้งค่า → ผู้ใช้" แล้วกดลองอีกครั้ง</p>
-        <p class="auth-links"><button class="btn btn-primary" id="a-retry">ลองอีกครั้ง</button> <button class="btn" id="a-signout">ออกจากระบบ</button></p>`,
+        <p class="hint auth-links">ยังไม่มีบัญชีหรือลืมรหัสผ่าน ติดต่อผู้จัดการแบรนด์</p>`,
+      'change-password': `<h1>ตั้งรหัสผ่านใหม่</h1>
+        <p class="hint">รหัสผ่านนี้เป็นรหัสชั่วคราว กรุณาตั้งรหัสของคุณเองก่อนใช้งาน</p>
+        <form id="f-chpw"><label>รหัสผ่านปัจจุบัน<input type="password" id="a-cur" autocomplete="current-password" required></label>
+        <label>รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)<input type="password" id="a-new" autocomplete="new-password" minlength="8" required></label>
+        <label>ยืนยันรหัสผ่านใหม่<input type="password" id="a-new2" autocomplete="new-password" minlength="8" required></label>
+        <button class="btn btn-primary" type="submit">บันทึก</button></form>
+        <p class="auth-links"><a href="#" id="a-signout">ออกจากระบบ</a></p>`,
       'loading': `<h1>กำลังโหลด…</h1>`,
     };
     box.innerHTML = `<div class="auth-card"><div class="wordmark auth-mark"><span class="mark">DRT</span>Content Hub</div>
       ${note ? `<div class="auth-note">${esc(note)}</div>` : ''}${views[view]}<div class="err" id="a-err" role="alert"></div></div>`;
-    const first = box.querySelector('input:not([value]), input[value=""], input');
-    if (first && view !== 'loading') first.focus();
-    bindAuth(view);
+    const first = box.querySelector('input');
+    if (first) first.focus();
+    bindAuth();
   }
 
   function busy(form, on) { form.querySelectorAll('button, input').forEach(el => { el.disabled = on; }); }
@@ -1347,54 +1364,32 @@ window.ContentHubStartUI = function (App) {
     });
   }
 
-  function bindAuth(view) {
-    document.querySelectorAll('[data-auth]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); showAuth(a.dataset.auth); }));
+  function bindAuth() {
     onSubmit('f-signin', async () => {
-      pendingEmail = $('#a-email').value.trim();
-      try {
-        await authPost('/sign-in/email', { email: pendingEmail, password: $('#a-pass').value });
-      } catch (err) {
-        if (err.code === 'EMAIL_NOT_VERIFIED') return showAuth('verify', 'ส่งรหัสยืนยันไปที่ email แล้ว');
-        throw err;
-      }
+      await call(SESSION, { method: 'POST', body: JSON.stringify({ username: $('#a-user').value.trim(), password: $('#a-pass').value }) });
       await boot();
     });
-    onSubmit('f-signup', async () => {
-      pendingEmail = $('#a-email').value.trim();
-      await authPost('/sign-up/email', { name: $('#a-name').value.trim(), email: pendingEmail, password: $('#a-pass').value });
-      showAuth('verify', 'สมัครแล้ว ส่งรหัสยืนยันไปที่ email แล้ว');
-    });
-    onSubmit('f-verify', async () => {
-      await authPost('/email-otp/verify-email', { email: pendingEmail, otp: $('#a-otp').value.trim() });
+    onSubmit('f-chpw', async () => {
+      if ($('#a-new').value !== $('#a-new2').value) throw new Error('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน');
+      await changePassword($('#a-cur').value, $('#a-new').value);
       await boot();
     });
-    onSubmit('f-forgot', async () => {
-      pendingEmail = $('#a-email').value.trim();
-      await authPost('/email-otp/send-verification-otp', { email: pendingEmail, type: 'forget-password' });
-      showAuth('reset');
-    });
-    onSubmit('f-reset', async () => {
-      await authPost('/email-otp/reset-password', { email: pendingEmail, otp: $('#a-otp').value.trim(), password: $('#a-pass').value });
-      showAuth('sign-in', 'ตั้งรหัสผ่านใหม่แล้ว เข้าสู่ระบบได้เลย');
-    });
-    const resend = $('#a-resend');
-    if (resend) resend.addEventListener('click', async (e) => {
-      e.preventDefault();
-      try { await authPost('/email-otp/send-verification-otp', { email: pendingEmail, type: 'email-verification' }); $('#a-err').textContent = 'ส่งรหัสใหม่แล้ว'; }
-      catch (err) { $('#a-err').textContent = err.message; }
-    });
-    if ($('#a-retry')) $('#a-retry').addEventListener('click', () => boot());
-    if ($('#a-signout')) $('#a-signout').addEventListener('click', () => signOut());
+    const so = $('#a-signout');
+    if (so) so.addEventListener('click', (e) => { e.preventDefault(); signOut(); });
+  }
+
+  function changePassword(current, next) {
+    return call(PASSWORD, { method: 'POST', body: JSON.stringify({ current, next }) });
   }
 
   async function signOut() {
-    try { await authPost('/sign-out', {}); } catch (e) { /* already signed out */ }
+    try { await call(SESSION, { method: 'DELETE' }); } catch (e) { /* already signed out */ }
     location.reload();
   }
 
   // ------------------------------------------------------------------ remote store
   let ui = null;
-  const App = { me: null, store: null, signOut };
+  const App = { me: null, store: null, signOut, changePassword, setPassword };
   let chain = Promise.resolve();
   let inFlight = 0;
 
@@ -1443,8 +1438,17 @@ window.ContentHubStartUI = function (App) {
     enqueue(async () => applyServer(await call(API, { method: 'POST', body: JSON.stringify({ op, args, ids }) })));
   }
 
+  /** brand_manager sets a temporary password for a staff member (server-only; never stored in the browser). */
+  function setPassword(user_id, password) {
+    enqueue(async () => {
+      applyServer(await call(API, { method: 'POST', body: JSON.stringify({ op: 'setUserPassword', args: [user_id, password] }) }));
+      if (ui) ui.toast('ตั้งรหัสผ่านแล้ว', 'ok');
+    });
+  }
+
   function handleServerError(err) {
     if (err.status === 401) { showAuth('sign-in', 'หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบอีกครั้ง'); return; }
+    if (err.code === 'must_change_password') { showAuth('change-password'); return; }
     setSync('บันทึกไม่สำเร็จ', 'error');
     if (ui) ui.toast('บันทึกไม่สำเร็จ: ' + err.message + ' (โหลดข้อมูลล่าสุดแทน)', 'error');
     refresh();
@@ -1463,12 +1467,7 @@ window.ContentHubStartUI = function (App) {
       res = await call(API, { method: 'GET' });
     } catch (err) {
       if (err.status === 401) return showAuth('sign-in');
-      if (err.code === 'email_not_verified') {
-        pendingEmail = err.body.email || pendingEmail;
-        try { await authPost('/email-otp/send-verification-otp', { email: pendingEmail, type: 'email-verification' }); } catch (e) { /* user can press resend */ }
-        return showAuth('verify', 'ส่งรหัสยืนยันไปที่ email แล้ว');
-      }
-      if (err.code === 'not_registered') { pendingEmail = err.body.email || pendingEmail; return showAuth('no-access'); }
+      if (err.code === 'must_change_password') return showAuth('change-password');
       return showAuth('sign-in', err.message);
     }
     if (!App.store) App.store = createRemoteStore();
@@ -1483,9 +1482,6 @@ window.ContentHubStartUI = function (App) {
     }
     setSync('เชื่อมต่อแล้ว', 'ok');
   }
-
-  // Server error messages for /api/data codes (shown on the auth screen).
-  AUTH_MESSAGES.not_registered = 'บัญชีนี้ยังไม่มีสิทธิ์เข้าใช้';
 
   window.ContentHubRemote = { App, boot };
   boot();

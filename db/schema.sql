@@ -9,14 +9,14 @@ INSERT INTO brands (brand_id, name) VALUES
   ('qw', 'Quickwash'), ('wag', 'Lodon Wash & GO'), ('jetx_moto', 'JetX by Lodon')
 ON CONFLICT (brand_id) DO NOTHING;
 
--- Staff only (PDPA-minimal). `email` links a staff record to a Neon Auth login.
+-- Staff only (PDPA-minimal). `username` is the login name.
 CREATE TABLE IF NOT EXISTS users (
-  user_id text PRIMARY KEY,
-  name    text NOT NULL,
-  role    text NOT NULL CHECK (role IN ('mkt_creator', 'mkt_head', 'brand_manager', 'viewer')),
-  email   text CHECK (email IS NULL OR email = lower(email))
+  user_id  text PRIMARY KEY,
+  name     text NOT NULL,
+  role     text NOT NULL CHECK (role IN ('mkt_creator', 'mkt_head', 'brand_manager', 'viewer')),
+  username text CHECK (username IS NULL OR username ~ '^[a-z0-9._-]{3,32}$')
 );
-CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (email) WHERE email IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_key ON users (username) WHERE username IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS formats (
   format_id text PRIMARY KEY,
@@ -59,3 +59,27 @@ CREATE TABLE IF NOT EXISTS monthly_targets (
   target_count integer NOT NULL CHECK (target_count >= 0),
   PRIMARY KEY (brand_id, format_id, month)
 );
+
+-- ---------------------------------------------------------------------------
+-- Login (server-only; never sent to the browser, not part of the PRD data model)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS user_credentials (
+  user_id        text PRIMARY KEY REFERENCES users ON DELETE CASCADE,
+  password_hash  text NOT NULL,                 -- scrypt$N$r$p$salt$hash
+  must_change    boolean NOT NULL DEFAULT true, -- temporary password set by a brand_manager
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash  text PRIMARY KEY,                 -- sha256 of the cookie value
+  user_id     text NOT NULL REFERENCES users ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS login_failures (   -- brute-force limit per username
+  username text NOT NULL,
+  at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS login_failures_idx ON login_failures (username, at);

@@ -174,12 +174,12 @@ window.ContentHubStartUI = function (App) {
           <td><button class="btn btn-sm" data-fmt-save="${esc(f.format_id)}">บันทึก</button> <button class="btn btn-sm btn-danger" data-fmt-del="${esc(f.format_id)}">ลบ</button></td></tr>`).join('')}</tbody></table>
         <div class="row-form"><input id="new-fmt" placeholder="ชื่อ Format ใหม่"><button class="btn btn-primary btn-sm" id="add-fmt">เพิ่ม</button></div>
       </section>
-      <section class="panel wide"><h2>ผู้ใช้ (พนักงาน MKT)</h2><p class="hint">ใส่ email ที่พนักงานใช้สมัคร/เข้าสู่ระบบ — ใครไม่มี email ในรายการนี้จะเข้าระบบไม่ได้ · บทบาทกำหนดที่นี่เท่านั้น · ไม่มีข้อมูลลูกค้า</p>
+      <section class="panel wide"><h2>ผู้ใช้ (พนักงาน MKT)</h2><p class="hint">ตั้ง username + รหัสผ่านชั่วคราวให้พนักงาน (ระบบบังคับให้เปลี่ยนรหัสตอนเข้าครั้งแรก) · ลืมรหัส = กด "ตั้งรหัสใหม่" · บทบาทกำหนดที่นี่เท่านั้น · ไม่มีข้อมูลลูกค้า</p>
         <table><tbody>${users.map(x => `<tr><td><input value="${esc(x.name)}" data-user-name="${esc(x.user_id)}" aria-label="ชื่อ"></td>
-          <td><input type="email" value="${esc(x.email || '')}" data-user-email="${esc(x.user_id)}" placeholder="email สำหรับ login" aria-label="email"></td>
+          <td><input value="${esc(x.username || '')}" data-user-username="${esc(x.user_id)}" placeholder="username" aria-label="username" autocomplete="off"></td>
           <td><select data-user-role="${esc(x.user_id)}" aria-label="บทบาท">${Object.values(ROLE).map(r => `<option value="${r}" ${x.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select></td>
-          <td><button class="btn btn-sm" data-user-save="${esc(x.user_id)}">บันทึก</button> <button class="btn btn-sm btn-danger" data-user-del="${esc(x.user_id)}">ลบ</button></td></tr>`).join('')}</tbody></table>
-        <div class="row-form"><input id="new-user" placeholder="ชื่อพนักงาน"><input type="email" id="new-user-email" placeholder="email สำหรับ login"><select id="new-user-role">${Object.values(ROLE).map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select><button class="btn btn-primary btn-sm" id="add-user">เพิ่ม</button></div>
+          <td><button class="btn btn-sm" data-user-save="${esc(x.user_id)}">บันทึก</button> <button class="btn btn-sm" data-user-pw="${esc(x.user_id)}">ตั้งรหัสใหม่</button> <button class="btn btn-sm btn-danger" data-user-del="${esc(x.user_id)}">ลบ</button></td></tr>`).join('')}</tbody></table>
+        <div class="row-form"><input id="new-user" placeholder="ชื่อพนักงาน"><input id="new-user-username" placeholder="username" autocomplete="off"><input type="password" id="new-user-pw" placeholder="รหัสผ่านชั่วคราว (≥ 8 ตัว)" autocomplete="new-password"><select id="new-user-role">${Object.values(ROLE).map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select><button class="btn btn-primary btn-sm" id="add-user">เพิ่ม</button></div>
       </section>
       <section class="panel"><h2>เป้ารายเดือน (ต่อแบรนด์ × Format)</h2><p class="hint">ใช้กับรายงานนับยอด (P1) — ยังไม่ได้ตั้งค่าเริ่มต้น</p>
         <table><thead><tr><th>เดือน</th><th>แบรนด์</th><th>Format</th><th>เป้า</th><th></th></tr></thead><tbody>
@@ -250,6 +250,36 @@ window.ContentHubStartUI = function (App) {
     openModal(`<div class="modal-head"><h2>ยืนยัน</h2></div><div class="modal-body"><p style="margin:0">${esc(message)}</p></div>
       <div class="modal-foot"><button class="btn" data-close>ยกเลิก</button><button class="btn btn-danger" id="confirm-ok">${esc(okLabel)}</button></div>`, true);
     $('#confirm-ok').onclick = () => { closeModal(); onOk(); };
+  }
+
+  function openChangeOwnPassword() {
+    openModal(`<div class="modal-head"><h2>เปลี่ยนรหัสผ่าน</h2><button class="close-x" data-close aria-label="ปิด">×</button></div>
+      <div class="modal-body">
+        <div class="field"><label for="cp-cur">รหัสผ่านปัจจุบัน</label><input type="password" id="cp-cur" autocomplete="current-password"></div>
+        <div class="field"><label for="cp-new">รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)</label><input type="password" id="cp-new" autocomplete="new-password"></div>
+        <div class="field"><label for="cp-new2">ยืนยันรหัสผ่านใหม่</label><input type="password" id="cp-new2" autocomplete="new-password"></div>
+        <div class="err" id="cp-err" role="alert"></div></div>
+      <div class="modal-foot"><button class="btn" data-close>ยกเลิก</button><button class="btn btn-primary" id="cp-save">บันทึก</button></div>`, true);
+    $('#cp-save').onclick = async () => {
+      if ($('#cp-new').value.length < 8) { $('#cp-err').textContent = 'รหัสผ่านใหม่ต้องยาวอย่างน้อย 8 ตัว'; return; }
+      if ($('#cp-new').value !== $('#cp-new2').value) { $('#cp-err').textContent = 'รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน'; return; }
+      try { await App.changePassword($('#cp-cur').value, $('#cp-new').value); closeModal(); toast('เปลี่ยนรหัสผ่านแล้ว', 'ok'); }
+      catch (e) { $('#cp-err').textContent = e.message; }
+    };
+  }
+
+  function openSetPassword(user_id) {
+    const target = store.getUser(user_id);
+    if (!target) return;
+    openModal(`<div class="modal-head"><h2>ตั้งรหัสผ่านใหม่: ${esc(target.name)}</h2><button class="close-x" data-close aria-label="ปิด">×</button></div>
+      <div class="modal-body"><div class="field"><label for="pw-new">รหัสผ่านชั่วคราว (อย่างน้อย 8 ตัว)</label><input type="password" id="pw-new" autocomplete="new-password"></div>
+      <p class="small-note">ผู้ใช้จะถูกออกจากระบบทุกเครื่อง และต้องเปลี่ยนรหัสเองตอนเข้าครั้งถัดไป · แจ้งรหัสนี้กับเจ้าตัวโดยตรง</p><div class="err" id="pw-err" role="alert"></div></div>
+      <div class="modal-foot"><button class="btn" data-close>ยกเลิก</button><button class="btn btn-primary" id="pw-save">บันทึก</button></div>`, true);
+    $('#pw-save').onclick = () => {
+      const pw = $('#pw-new').value;
+      if (pw.length < 8) { $('#pw-err').textContent = 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว'; return; }
+      App.setPassword(user_id, pw); closeModal();
+    };
   }
 
   function openNewItem() {
@@ -376,17 +406,27 @@ window.ContentHubStartUI = function (App) {
       }
       case 'cal-today': state.calMonth = todayStr().slice(0, 7); return render();
       case 'btn-signout': return App.signOut();
+      case 'btn-chpw': return openChangeOwnPassword();
       case 'exp-json': return download('content-hub-backup-' + todayStr() + '.json', store.exportJson(), 'application/json');
       case 'exp-csv': return download('content-hub-items-' + todayStr() + '.csv', store.exportCsv(), 'text/csv;charset=utf-8');
       case 'add-fmt': return attempt(() => store.saveFormat(u, null, $('#new-fmt').value), 'เพิ่ม Format แล้ว');
-      case 'add-user': return attempt(() => store.saveUser(u, null, $('#new-user').value, $('#new-user-role').value, $('#new-user-email').value), 'เพิ่มผู้ใช้แล้ว');
+      case 'add-user': {
+        const pw = $('#new-user-pw').value;
+        if (pw.length < 8) return toast('รหัสผ่านชั่วคราวต้องยาวอย่างน้อย 8 ตัว', 'error');
+        const before = new Set(store.listUsers().map(x => x.user_id));
+        if (!attempt(() => store.saveUser(u, null, $('#new-user').value, $('#new-user-role').value, $('#new-user-username').value), 'เพิ่มผู้ใช้แล้ว')) return;
+        const created = store.listUsers().find(x => !before.has(x.user_id));
+        if (created) App.setPassword(created.user_id, pw);
+        return;
+      }
       case 'add-tgt': return attempt(() => store.setTarget(u, $('#tgt-brand').value, $('#tgt-format').value, $('#tgt-month').value, $('#tgt-count').value === '' ? NaN : $('#tgt-count').value), 'บันทึกเป้าแล้ว');
       default: break;
     }
     const ds = t.dataset || {};
     if (ds.fmtSave) return attempt(() => store.saveFormat(u, ds.fmtSave, $(`[data-fmt-name="${ds.fmtSave}"]`).value), 'บันทึกแล้ว');
     if (ds.fmtDel) return attempt(() => store.deleteFormat(u, ds.fmtDel), 'ลบ Format แล้ว');
-    if (ds.userSave) return attempt(() => store.saveUser(u, ds.userSave, $(`[data-user-name="${ds.userSave}"]`).value, $(`[data-user-role="${ds.userSave}"]`).value, $(`[data-user-email="${ds.userSave}"]`).value), 'บันทึกแล้ว');
+    if (ds.userSave) return attempt(() => store.saveUser(u, ds.userSave, $(`[data-user-name="${ds.userSave}"]`).value, $(`[data-user-role="${ds.userSave}"]`).value, $(`[data-user-username="${ds.userSave}"]`).value), 'บันทึกแล้ว');
+    if (ds.userPw) return openSetPassword(ds.userPw);
     if (ds.userDel) return attempt(() => store.deleteUser(u, ds.userDel), 'ลบผู้ใช้แล้ว');
     if (ds.tgtDel) { const [b, f, m] = ds.tgtDel.split('|'); return attempt(() => store.deleteTarget(u, b, f, m), 'ลบเป้าแล้ว'); }
   });
@@ -395,7 +435,7 @@ window.ContentHubStartUI = function (App) {
     if (id === 'f-brand') { state.filter.brand_id = e.target.value; return render(); }
     if (id === 'f-platform') { state.filter.platform = e.target.value; return render(); }
     if (id === 'f-mine') { state.filter.mine = e.target.checked; return render(); }
-    if (id === 'imp-json') return readFile(e.target, (txt) => confirmDialog('Import JSON จะแทนที่ข้อมูลทั้งหมดของทั้งทีม (email login ของผู้ใช้เดิมยังอยู่) ดำเนินการต่อ?', 'Import',
+    if (id === 'imp-json') return readFile(e.target, (txt) => confirmDialog('Import JSON จะแทนที่ข้อมูลทั้งหมดของทั้งทีม (username/รหัสผ่านของผู้ใช้เดิมยังอยู่) ดำเนินการต่อ?', 'Import',
       () => { const n = attempt(() => store.importJson(me(), txt)); if (n !== false) toast('Import สำเร็จ ' + n + ' งาน', 'ok'); }));
     if (id === 'imp-csv') return readFile(e.target, (txt) => { const n = attempt(() => store.importCsv(me(), txt)); if (n !== false) toast('Import CSV สำเร็จ ' + n + ' งาน', 'ok'); });
   });

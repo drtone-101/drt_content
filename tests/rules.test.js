@@ -186,19 +186,21 @@ t('import is brand_manager only (server-enforced)', () => {
   throwsCode(() => s.importJson(u.c1, j), 'forbidden'); throwsCode(() => s.importJson(u.head, j), 'forbidden');
   throwsCode(() => s.importCsv(u.c1, s.exportCsv()), 'forbidden');
 });
-t('user email: saved lower-case, unique, validated; JSON import keeps existing login emails', () => {
+t('username: saved lower-case, unique, validated; JSON import keeps existing usernames', () => {
   const s = fresh(), u = U(s);
-  s.saveUser(u.mgr, 'u_creator_1', 'ครีเอเตอร์', 'mkt_creator', ' A@Example.com ');
-  assert.equal(s.getUser('u_creator_1').email, 'a@example.com');
-  throwsCode(() => s.saveUser(u.mgr, 'u_creator_2', 'x', 'mkt_creator', 'a@example.com'), 'email_taken');
-  throwsCode(() => s.saveUser(u.mgr, 'u_creator_2', 'x', 'mkt_creator', 'not-an-email'), 'email_invalid');
-  throwsCode(() => s.saveUser(u.c1, 'u_creator_2', 'x', 'mkt_creator', 'b@example.com'), 'forbidden');
+  s.saveUser(u.mgr, 'u_creator_1', 'ครีเอเตอร์', 'mkt_creator', ' Nok.P ');
+  assert.equal(s.getUser('u_creator_1').username, 'nok.p');
+  throwsCode(() => s.saveUser(u.mgr, 'u_creator_2', 'x', 'mkt_creator', 'nok.p'), 'username_taken');
+  throwsCode(() => s.saveUser(u.mgr, 'u_creator_2', 'x', 'mkt_creator', 'มีช่อง ว่าง'), 'username_invalid');
+  throwsCode(() => s.saveUser(u.mgr, 'u_creator_2', 'x', 'mkt_creator', 'ab'), 'username_invalid');
+  throwsCode(() => s.saveUser(u.c1, 'u_creator_2', 'x', 'mkt_creator', 'bee'), 'forbidden');
   throwsCode(() => s.saveUser(u.mgr, 'u_manager_1', 'x', 'viewer'), 'self');
-  const old = JSON.parse(s.exportJson()); old.users.forEach(x => delete x.email); old.users = old.users.filter(x => x.user_id !== 'u_creator_1' || true);
-  s.saveUser(u.mgr, 'u_manager_1', 'ผจก', 'brand_manager', 'boss@example.com');
-  s.importJson(U(s).mgr, JSON.stringify(Object.assign(old, { users: old.users.filter(x => x.user_id !== 'u_manager_1') })));
-  assert.ok(s.listUsers().some(x => x.email === 'boss@example.com'), 'manager kept');
-  assert.equal(s.getUser('u_creator_1').email, 'a@example.com');
+  s.saveUser(u.mgr, 'u_manager_1', 'ผจก', 'brand_manager', 'boss');
+  throwsCode(() => s.saveUser(s.getUser('u_manager_1'), 'u_manager_1', 'ผจก', 'brand_manager', 'boss2'), 'self');
+  const old = JSON.parse(s.exportJson()); old.users.forEach(x => delete x.username);
+  s.importJson(s.getUser('u_manager_1'), JSON.stringify(Object.assign(old, { users: old.users.filter(x => x.user_id !== 'u_manager_1') })));
+  assert.ok(s.listUsers().some(x => x.username === 'boss'), 'manager kept');
+  assert.equal(s.getUser('u_creator_1').username, 'nok.p');
 });
 t('genId is injectable (server reuses client ids)', () => {
   const ids = ['ci_fromclient1'];

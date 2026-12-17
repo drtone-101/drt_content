@@ -3,24 +3,26 @@
 ## [2.0.0] — 2026-12-17 (Deployment Phase 3, approved by พี/เนย)
 ### Added
 - Shared data in **Neon Postgres** (`db/schema.sql`): tables `brands`, `users`, `formats`, `content_items`, `status_logs`, `monthly_targets` (PRD §11). Whole team sees one board; data no longer lives in localStorage.
-- **Real login with Neon Auth** (Managed Better Auth): sign-up / sign-in with email + password, email verification by OTP code (required), forgot-password by OTP, sign-out. Same-origin proxy at `/api/auth/*`.
-- **Server-side permissions**: every write goes to `POST /api/data`, which re-runs the same `core.js` rules (BR-01..BR-13) with the signed-in user as actor; role is read from the database, never from the browser. One writer at a time (advisory lock) inside a transaction.
-- Next.js app for Vercel (`app/api/*`, `lib/*`); the UI is still the single HTML page (`public/index.html`, built by `build.py`).
-- Tests: `tests/server.test.mjs` (11 checks: auth gates, role enforcement through the API, persistence, rollback) on an in-process Postgres (PGlite).
+- **Real login with username + password** (user's choice 2026-12-17, replaces an email/Neon Auth draft): passwords hashed with scrypt, server-side sessions in Postgres (HttpOnly Secure cookie, 30 days), 10 failed logins per username per 15 min → blocked.
+  - brand_manager creates staff with username + temporary password and can reset passwords ("ตั้งรหัสใหม่"); a temporary password must be changed at first login; reset signs the user out everywhere.
+  - Everyone can change their own password (header button).
+- **Server-side permissions**: every write goes to `POST /api/data`, which re-runs the same `core.js` rules (BR-01..BR-13) with the signed-in user as actor; role is read from the database, never from the browser. One writer at a time (advisory lock) inside a transaction. The app's DB role can read/write data only (no DDL).
+- Next.js app for Vercel (`app/api/session`, `app/api/password`, `app/api/data`, `lib/*`); the UI is still the single HTML page (`public/index.html`, built by `build.py`).
+- Tests: `tests/server.test.mjs` (14 checks: login, temp-password flow, brute-force limit, role enforcement through the API, persistence, rollback) on an in-process Postgres (PGlite).
 
 ### Changed
-- Role switcher removed (NFR-06/FR-07 superseded): the header shows the signed-in user, role and a sign-out button.
-- Import JSON/CSV is **brand_manager only** (it overwrites shared data). JSON import keeps existing staff login emails so nobody is locked out.
+- Role switcher removed (NFR-06/FR-07 superseded): the header shows the signed-in user, role, change-password and sign-out.
+- Import JSON/CSV is **brand_manager only** (it overwrites shared data). JSON import keeps existing usernames so nobody is locked out.
 - Sample seed data is no longer loaded in the app (moved to `tests/seed.js`); production starts empty.
 - `content-hub.html` at the repo root is replaced by `public/index.html` (served at `/`).
 
 ### Data model notes (vs PRD §11) — approved by user 2026-12-17
-- `user.email` (new, optional, lower-case, unique): links a staff record to a login. Only staff whose email is in Settings → Users can enter; others see "ยังไม่มีสิทธิ์เข้าใช้".
-- First brand_manager is created automatically from env `BOOTSTRAP_ADMIN_EMAILS` on their first verified sign-in.
+- `user.username` (new, optional, lower-case `a-z 0-9 . _ -`, 3-32 chars, unique): the login name. No username = cannot log in.
+- Login data lives in server-only tables `user_credentials`, `sessions`, `login_failures` (not part of the PRD model, never sent to the browser).
 - `content_item.file_links[]` is stored as `jsonb` in `content_items.file_links`; `status_logs.log_id` is a storage-only ordering key.
-- Login emails are visible only to brand_manager (others get `email: ''`).
-- Guards: a user cannot change their own role or email; the last brand_manager with an email cannot be removed.
-
+- Usernames are visible only to brand_manager (others get `username: ''`).
+- Guards: a user cannot change their own role or username; the last brand_manager with a username cannot be removed.
+- No email is stored, so there is no self-service "forgot password": a brand_manager resets it.
 
 ## [1.0.0] — 2026-12-17
 ### Added (P0, Deployment Phase 1)
